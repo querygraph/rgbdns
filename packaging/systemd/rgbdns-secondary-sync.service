@@ -14,7 +14,9 @@ EnvironmentFile=/etc/rgbdns/secondary.env
 RuntimeDirectory=rgbdns
 RuntimeDirectoryMode=0750
 ExecStart=/usr/lib/rgbdns/secondary-sync
-ExecStartPost=+/bin/systemctl try-restart rgbdns-tinydns.service
+# A server that failed on an earlier snapshot is started again; one that an
+# operator stopped stays stopped.
+ExecStartPost=+/bin/sh -c 'if systemctl is-failed --quiet rgbdns-tinydns.service; then systemctl reset-failed rgbdns-tinydns.service && systemctl start rgbdns-tinydns.service; else systemctl try-restart rgbdns-tinydns.service; fi'
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 NoNewPrivileges=yes

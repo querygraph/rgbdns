@@ -446,6 +446,9 @@ pub fn check_file(input: &Path, policy_file: &Path) -> Result<Vec<CheckStatus>> 
 }
 
 pub fn check_zone(zone: &Zone, policy: &Policy) -> Result<CheckStatus> {
+    // The server applies this same rule when it loads the snapshot. Checking
+    // it here keeps a snapshot the server would refuse from being published.
+    zone.validate_aliases()?;
     let mut records = zone
         .transfer(&policy.zone)
         .ok_or_else(|| Error::InvalidRecord(format!("{} is not authoritative", policy.zone)))?;
@@ -898,6 +901,50 @@ mod tests {
         )
         .unwrap();
         assert!(read_policies(&policy_file).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn signed_zone_with_a_cname_loads_in_the_server() {
+        let directory = std::env::temp_dir().join(format!(
+            "rgbdns-dnssec-cname-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let name: Name = "signed.example".parse().unwrap();
+        let policy = generate_key(&name, &directory.join("signed.pk8")).unwrap();
+        let policies = PolicySet {
+            signing: vec![policy.clone()],
+            unsigned: BTreeSet::new(),
+        };
+        let source = Zone::parse(
+            "Zsigned.example:ns.signed.example:hostmaster.signed.example:7:3600:600:86400:300:300\n\
+             &signed.example:192.0.2.53:ns.signed.example:300\n\
+             +signed.example:192.0.2.1:300\n\
+             Cwww.signed.example:target.example:300\n",
+        )
+        .unwrap();
+        let snapshot = build_snapshot(&source, &policies).unwrap();
+        check_zone(&snapshot, &policy).unwrap();
+        // The server start-up path: an ACME overlay, here empty, over the
+        // signed snapshot. RRSIG and NSEC beside the CNAME must not be read
+        // as conflicting data.
+        let served = snapshot
+            .with_acme_overlay(&[], &std::collections::BTreeMap::new())
+            .unwrap();
+        assert!(matches!(
+            served.lookup_from(
+                &"www.signed.example".parse().unwrap(),
+                RecordType::Cname,
+                "192.0.2.44".parse().unwrap()
+            ),
+            crate::zone::Lookup::Answer(records)
+                if records.iter().any(|record| record.rr_type() == RecordType::Cname)
+        ));
         fs::remove_dir_all(directory).unwrap();
     }
 
