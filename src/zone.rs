@@ -149,7 +149,12 @@ impl Zone {
         z.validate_aliases()?;
         Ok(z)
     }
-    fn validate_aliases(&self) -> Result<()> {
+    /// Rejects a CNAME that shares its owner with other data, or that has
+    /// more than one target (RFC 2181 section 10.1).
+    ///
+    /// RRSIG and NSEC are the exception RFC 4035 section 2.5 requires: a
+    /// signed zone carries both at every owner, a CNAME owner included.
+    pub(crate) fn validate_aliases(&self) -> Result<()> {
         for (owner, records) in &self.records {
             let cnames = records
                 .iter()
@@ -158,13 +163,15 @@ impl Zone {
             if cnames.is_empty() {
                 continue;
             }
-            if records
+            if records.iter().any(|record| {
+                !matches!(
+                    record.rr_type(),
+                    RecordType::Cname | RecordType::Rrsig | RecordType::Nsec
+                )
+            }) || cnames
                 .iter()
-                .any(|record| record.rr_type() != RecordType::Cname)
-                || cnames
-                    .iter()
-                    .skip(1)
-                    .any(|record| record.data != cnames[0].data)
+                .skip(1)
+                .any(|record| record.data != cnames[0].data)
             {
                 return Err(Error::InvalidRecord(format!(
                     "CNAME at {owner} conflicts with other data"

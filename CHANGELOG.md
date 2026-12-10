@@ -5,6 +5,21 @@ versioning once its djbdns-compatible public surface stabilizes.
 
 ## [Unreleased]
 
+### Fixed
+
+- A CNAME in a DNSSEC-signed zone no longer stops the server. The alias check
+  counted the signer's own RRSIG and NSEC records at the CNAME owner as
+  conflicting data, so `rgbsec-data` and `rgbsec-check` accepted the snapshot
+  and `tinydns` then refused to start on it. RRSIG and NSEC are now allowed
+  beside a CNAME, as RFC 4035 section 2.5 requires.
+- `rgbsec-check` applies the server's alias check, so a snapshot the server
+  would refuse fails verification and is never published; the last good
+  `data.cdb` stays active.
+- The publish, data-import and secondary-sync units start a server that is in
+  the failed state instead of skipping it. `try-restart` ignores a failed
+  unit, so a server that hit its start limit on a bad snapshot stayed down
+  after good data was published. A server an operator stopped stays stopped.
+
 ## [0.6.5] - 2026-09-12
 
 ### Fixed
